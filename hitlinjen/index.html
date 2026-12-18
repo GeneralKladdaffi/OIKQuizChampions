@@ -66,6 +66,7 @@ main{max-width:720px;margin:auto;padding:8px 16px 48px}
 <main id="app"><div class="panel">Laddar spelet…</div></main>
 <audio id="au" preload="auto" playsinline></audio>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script>
 {
 // [titel, artist, år] – originalsläppår för singeln. Lägg gärna till egna rader.
@@ -328,6 +329,10 @@ function render(){
   if(code)$("app").insertAdjacentHTML("beforeend",`<p style="text-align:center;margin-top:28px"><button id="quit" style="font-size:14px;min-height:40px">${iAmHost?(S?"Avsluta spelet":"Avbryt och gå till menyn"):"Lämna spelet"}</button></p>`);
   if(fid){const el=document.getElementById(fid);if(el&&document.activeElement!==el){el.focus({preventScroll:true});try{el.setSelectionRange(ss,se)}catch(e){}}}
 }
+function qrSvg(u){
+  try{if(typeof qrcode==="undefined")return"";const q=qrcode(0,"M");q.addData(u);q.make();
+    return `<div style="background:#fff;border:4px solid var(--line);border-radius:14px;display:inline-block;padding:8px;margin:10px auto 0;line-height:0">${q.createSvgTag({cellSize:6,margin:2,scalable:false})}</div>`}catch(e){return""}
+}
 function _render(){
   const app=$("app");
   const linked=iAmHost?(peer&&peer.open):(hostConn&&hostConn.open);
@@ -347,7 +352,7 @@ function _render(){
   if(!S){
     const link=location.origin+location.pathname+"?kod="+code;
     app.innerHTML=err+`<div class="panel now"><p class="muted" style="margin:0">Spelkod</p><div class="code">${esc(code)}</div>
-    ${iAmHost?`<p class="muted">Be de andra öppna länken eller skriva in koden.</p><button id="copy">Kopiera länk</button><p class="muted" style="overflow-wrap:anywhere">${esc(link)}</p>`:`<p>Väntar på att värden startar…</p>`}</div>
+    ${iAmHost?`${qrSvg(link)}<p class="muted">Låt de andra skanna koden, så kommer de rätt in i spelet.</p><button id="copy">Kopiera länk</button><p class="muted" style="overflow-wrap:anywhere">${esc(link)}</p>`:`<p>Väntar på att värden startar…</p>`}</div>
     <div class="panel"><b>Spelare</b><div>${lobby.map(p=>`<span class="chip${p.id===me.id?" me":""}">${esc(p.name)}${p.off?" · utan telefon":""}${p.id===me.id?" (du)":""}</span>`).join("")}</div></div>
     ${iAmHost?`<div class="panel"><div class="row"><label for="tg"><b>Vinn vid</b><select id="tg">${[5,7,10].map(n=>`<option ${n==ui.target?"selected":""} value="${n}">${n} kort</option>`).join("")}</select></label></div>
       <p><label for="off"><b>Spelare utan telefon</b></label></p><div class="row"><input id="off" maxlength="20" placeholder="Namn" value="${esc(ui.offName)}"><button id="addoff">Lägg till</button></div>

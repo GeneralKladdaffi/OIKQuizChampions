@@ -214,7 +214,7 @@ function apply(a){
     S.phase="reveal";S.log="";
     const g=cur.guess;
     if(g&&(g.t||g.a)){const[tt,aa]=SONGS[cur.song];cur.gres={t:same(g.t,tt,true),a:same(g.a,aa,false)};
-      if(cur.gres.t&&cur.gres.a&&!cur.bonus){cur.bonus=true;A.tok=Math.min(5,A.tok+1)}}
+      if((cur.gres.t||cur.gres.a)&&!cur.bonus){cur.bonus=true;A.tok=Math.min(5,A.tok+1)}}
   }
   else if(a.t==="bonus"&&S.phase==="reveal"&&(a.by===A.id||a.by===me.id&&iAmHost)&&!cur.bonus){cur.bonus=true;A.tok=Math.min(5,A.tok+1)}
   else if(a.t==="next"&&S.phase==="reveal"&&(a.by===A.id||a.by===me.id&&iAmHost)){
@@ -350,7 +350,7 @@ function _render(){
       h+=`<p class="guess"><b>${esc(A.name)}s gissning:</b> ${esc(cur.guess.t||"–")} ${ok(cur.gres.t)} · ${esc(cur.guess.a||"–")} ${ok(cur.gres.a)}</p>`;
       h+=cur.bonus?`<p class="msg">+1 pollett!</p>`:"";
       if(!cur.bonus&&iAmHost)h+=`<p><button id="bonus">Godkänn gissningen ändå: +1 pollett</button></p>`;}
-    else if(!cur.bonus&&iAmHost&&r.how!=="buy")h+=`<p><button id="bonus">${esc(A.name)} sa rätt titel och artist: +1 pollett</button></p>`;
+    else if(!cur.bonus&&iAmHost&&r.how!=="buy")h+=`<p><button id="bonus">${esc(A.name)} sa rätt titel eller artist: +1 pollett</button></p>`;
     h+=(ctlA||iAmHost)?`<p><button class="pri" id="next">Nästa tur</button></p>`:`<p class="muted">Väntar på att ${esc(A.name)} går vidare…</p>`;
   }else{
     h+=fig(S.phase==="challenge"?"mick":"berit",iAmHost&&!ui.playing)+`<h2>${A.id===me.id?"Din tur!":esc(A.name)+"s tur"}</h2>`;
@@ -363,7 +363,7 @@ function _render(){
   const placeMode=S.phase==="listen"&&ctlA;
   const chMode=S.phase==="challenge"&&mine&&A.id!==me.id&&ui.chOpen;
   h+=`<div class="panel"><b>${A.id===me.id?"Din tidslinje":esc(A.name)+"s tidslinje"}</b><p class="muted" style="margin:0 0 8px">Äldst överst.</p>${timeline(A,placeMode?"place":chMode?"ch":"show")}`;
-  if(placeMode)h+=`<div class="guessbox"><b>Gissa för en extra pollett</b><span class="muted"> (rätt titel och artist ger +1)</span>
+  if(placeMode)h+=`<div class="guessbox"><b>Gissa för en extra pollett</b><span class="muted"> (rätt titel eller artist ger +1)</span>
     <div class="row" style="margin-top:6px"><input id="gt" maxlength="80" autocomplete="off" placeholder="Låttitel" value="${esc(ui.gt)}"><input id="ga" maxlength="80" autocomplete="off" placeholder="Artist" value="${esc(ui.ga)}"></div></div>`;
   if(placeMode)h+=`<div class="row" style="margin-top:10px"><button class="pri" id="place" ${ui.gap==null?"disabled":""}>Här hör den hemma</button><button id="skip" ${A.tok<1?"disabled":""}>Hoppa över (1)</button><button id="buy" ${A.tok<3?"disabled":""}>Köp kortet (3)</button></div>`;
   if(S.phase==="challenge"){

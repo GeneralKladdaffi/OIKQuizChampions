@@ -55,6 +55,8 @@ main{max-width:720px;margin:auto;padding:8px 16px 48px}
 .gap.sel{background:var(--blue);border-style:solid}
 .gap.taken{opacity:.45}
 .gapinfo{font-size:13px;font-weight:800;padding:2px 6px;color:var(--red)}
+.guessbox{margin-top:12px;padding:10px 12px;border:3px dashed var(--line);border-radius:14px;background:#fff7cf}
+.guess{font-size:16px}
 .msg{font-family:Shrikhand,serif;font-size:26px;margin:8px 0}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -94,7 +96,7 @@ const conns=new Map();     // värd: peerId -> {conn, pid}
 let lobby=[];              // [{id,name,off}]
 let S=null;                // speltillstånd (värden äger det)
 let onlineIds=[];
-let ui={gap:null,chGap:null,chOpen:false,target:10,status:"",playing:false,offName:"",err:"",lastSong:null,joinCode:urlCode};
+let ui={gt:"",ga:"",gap:null,chGap:null,chOpen:false,target:10,status:"",playing:false,offName:"",err:"",lastSong:null,joinCode:urlCode};
 let offN=0;
 
 const pl=id=>S&&S.players.find(p=>p.id===id);
@@ -164,7 +166,7 @@ function connectHost(){
     if(!d||d.t!=="state")return;
     lobby=d.lobby||[];onlineIds=d.online||[];
     S=d.S;
-    if(S&&S.cur&&ui.lastSong!==S.cur.song+"/"+S.turn){ui.lastSong=S.cur.song+"/"+S.turn;ui.gap=null;ui.chGap=null;ui.chOpen=false}
+    if(S&&S.cur&&ui.lastSong!==S.cur.song+"/"+S.turn){ui.lastSong=S.cur.song+"/"+S.turn;ui.gt="";ui.ga="";ui.gap=null;ui.chGap=null;ui.chOpen=false}
     render();
   });
   c.on("close",()=>{hostConn=null;render();setTimeout(connectHost,3000)});
@@ -189,11 +191,18 @@ function draw(){
   S.phase="listen";S.res=null;ui.gap=null;ui.chGap=null;ui.chOpen=false;
   bcast();loadSong(0);
 }
+function lev(a,b){const m=a.length,n=b.length;if(!m)return n;if(!n)return m;let p=Array.from({length:n+1},(_,j)=>j);
+  for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[n]}
+function clean(x,title){x=String(x||"").toLowerCase();if(title)x=x.replace(/\(.*?\)|\[.*?\]/g," ");
+  return x.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/&/g," and ").replace(/^the\s+/,"").replace(/[^a-z0-9]/g,"")}
+function same(guess,real,title){const g=clean(guess,title),r=clean(real,title);if(g.length<2)return false;
+  if(g===r)return true;if(r.length>4&&(r.startsWith(g)&&g.length>=r.length*.6||g.includes(r)))return true;
+  return lev(g,r)<=Math.max(1,Math.floor(r.length*.2))}
 function apply(a){
   if(!S||!a)return;
   const A=active(),cur=S.cur,who=pl(a.by);
   if(!who)return;
-  if(a.t==="place"&&S.phase==="listen"&&a.by===A.id&&a.gap>=0&&a.gap<=A.tl.length){cur.pos=a.gap;S.phase="challenge"}
+  if(a.t==="place"&&S.phase==="listen"&&a.by===A.id&&a.gap>=0&&a.gap<=A.tl.length){cur.pos=a.gap;cur.guess={t:String(a.gt||"").slice(0,80),a:String(a.ga||"").slice(0,80)};S.phase="challenge"}
   else if(a.t==="skip"&&S.phase==="listen"&&a.by===A.id&&A.tok>=1){A.tok--;S.log=A.name+" hoppade över en låt.";draw();return}
   else if(a.t==="buy"&&S.phase==="listen"&&a.by===A.id&&A.tok>=3){A.tok-=3;insertSorted(A.tl,cur.song);S.phase="reveal";S.res={who:A.id,how:"buy"};stopSong()}
   else if(a.t==="ch"&&S.phase==="challenge"&&a.by!==A.id&&who.tok>=1&&!cur.ch.some(c=>c.by===a.by)&&a.gap!==cur.pos&&!cur.ch.some(c=>c.gap===a.gap)&&a.gap>=0&&a.gap<=A.tl.length){who.tok--;cur.ch.push({by:a.by,gap:a.gap})}
@@ -203,8 +212,11 @@ function apply(a){
     else{const w=cur.ch.find(c=>okAt(A.tl,c.gap,y));
       if(w){insertSorted(pl(w.by).tl,cur.song);S.res={who:w.by,how:"steal"}}else S.res={who:null,how:"miss"}}
     S.phase="reveal";S.log="";
+    const g=cur.guess;
+    if(g&&(g.t||g.a)){const[tt,aa]=SONGS[cur.song];cur.gres={t:same(g.t,tt,true),a:same(g.a,aa,false)};
+      if(cur.gres.t&&cur.gres.a&&!cur.bonus){cur.bonus=true;A.tok=Math.min(5,A.tok+1)}}
   }
-  else if(a.t==="bonus"&&S.phase==="reveal"&&a.by===A.id&&!cur.bonus){cur.bonus=true;A.tok=Math.min(5,A.tok+1)}
+  else if(a.t==="bonus"&&S.phase==="reveal"&&(a.by===A.id||a.by===me.id&&iAmHost)&&!cur.bonus){cur.bonus=true;A.tok=Math.min(5,A.tok+1)}
   else if(a.t==="next"&&S.phase==="reveal"&&(a.by===A.id||a.by===me.id&&iAmHost)){
     const w=S.players.find(p=>p.tl.length>=S.target);
     if(w){S.phase="over";S.winner=w.id;stopSong();bcast();return}
@@ -291,6 +303,11 @@ function timeline(p,mode){
 }
 
 function render(){
+  const ae=document.activeElement,fid=ae&&ae.id&&ae.tagName==="INPUT"?ae.id:null,ss=fid?ae.selectionStart:0,se=fid?ae.selectionEnd:0;
+  _render();
+  if(fid){const el=document.getElementById(fid);if(el&&document.activeElement!==el){el.focus({preventScroll:true});try{el.setSelectionRange(ss,se)}catch(e){}}}
+}
+function _render(){
   const app=$("app");
   const linked=iAmHost?(peer&&peer.open):(hostConn&&hostConn.open);
   $("net").textContent=code?(linked?"Spel "+code+" · ansluten":"Spel "+code+" · ansluter…"):"Inte ansluten";
@@ -329,7 +346,11 @@ function render(){
     h+=fig(r.who?"kung":"kalle");
     const msg=r.how==="ok"?`Rätt! Kronan är din, ${esc(A.name)}.`:r.how==="steal"?`Fel av ${esc(A.name)}, men ${esc(pl(r.who).name)} tog kortet!`:r.how==="buy"?`${esc(A.name)} köpte kortet.`:"Fel. Kortet åker i soporna.";
     h+=`<p class="msg">${msg}</p><div style="max-width:360px;margin:auto;text-align:start">${card(cur.song,r.who?"win":"lose")}</div>`;
-    if(ctlA&&!cur.bonus&&r.how!=="buy")h+=`<p><button id="bonus">${esc(A.name)} sa rätt titel och artist: +1 pollett</button></p>`;
+    if(cur.guess&&(cur.guess.t||cur.guess.a)&&cur.gres){const ok=v=>v?"✔":"✘";
+      h+=`<p class="guess"><b>${esc(A.name)}s gissning:</b> ${esc(cur.guess.t||"–")} ${ok(cur.gres.t)} · ${esc(cur.guess.a||"–")} ${ok(cur.gres.a)}</p>`;
+      h+=cur.bonus?`<p class="msg">+1 pollett!</p>`:"";
+      if(!cur.bonus&&iAmHost)h+=`<p><button id="bonus">Godkänn gissningen ändå: +1 pollett</button></p>`;}
+    else if(!cur.bonus&&iAmHost&&r.how!=="buy")h+=`<p><button id="bonus">${esc(A.name)} sa rätt titel och artist: +1 pollett</button></p>`;
     h+=(ctlA||iAmHost)?`<p><button class="pri" id="next">Nästa tur</button></p>`:`<p class="muted">Väntar på att ${esc(A.name)} går vidare…</p>`;
   }else{
     h+=fig(S.phase==="challenge"?"mick":"berit",iAmHost&&!ui.playing)+`<h2>${A.id===me.id?"Din tur!":esc(A.name)+"s tur"}</h2>`;
@@ -342,6 +363,8 @@ function render(){
   const placeMode=S.phase==="listen"&&ctlA;
   const chMode=S.phase==="challenge"&&mine&&A.id!==me.id&&ui.chOpen;
   h+=`<div class="panel"><b>${A.id===me.id?"Din tidslinje":esc(A.name)+"s tidslinje"}</b><p class="muted" style="margin:0 0 8px">Äldst överst.</p>${timeline(A,placeMode?"place":chMode?"ch":"show")}`;
+  if(placeMode)h+=`<div class="guessbox"><b>Gissa för en extra pollett</b><span class="muted"> (rätt titel och artist ger +1)</span>
+    <div class="row" style="margin-top:6px"><input id="gt" maxlength="80" autocomplete="off" placeholder="Låttitel" value="${esc(ui.gt)}"><input id="ga" maxlength="80" autocomplete="off" placeholder="Artist" value="${esc(ui.ga)}"></div></div>`;
   if(placeMode)h+=`<div class="row" style="margin-top:10px"><button class="pri" id="place" ${ui.gap==null?"disabled":""}>Här hör den hemma</button><button id="skip" ${A.tok<1?"disabled":""}>Hoppa över (1)</button><button id="buy" ${A.tok<3?"disabled":""}>Köp kortet (3)</button></div>`;
   if(S.phase==="challenge"){
     if(ctlA||iAmHost)h+=`<p><button class="pri" id="reveal" style="width:100%">Vänd kortet</button></p>`;
@@ -369,21 +392,21 @@ document.addEventListener("click",e=>{
   else if(id==="again"){lobby=S.players.map(p=>({id:p.id,name:p.name,off:!onlineIds.includes(p.id)}));S=null;bcast()}
   else if(b.dataset.gap!=null){ui.gap=+b.dataset.gap;render()}
   else if(b.dataset.chgap!=null){ui.chGap=+b.dataset.chgap;render()}
-  else if(id==="place")send({t:"place",by:A.id,gap:ui.gap});
+  else if(id==="place")send({t:"place",by:A.id,gap:ui.gap,gt:ui.gt,ga:ui.ga});
   else if(id==="skip")send({t:"skip",by:A.id});
   else if(id==="buy")send({t:"buy",by:A.id});
   else if(id==="hit"){ui.chOpen=true;ui.chGap=null;render()}
   else if(id==="chx"){ui.chOpen=false;render()}
   else if(id==="chgo"){send({t:"ch",by:me.id,gap:ui.chGap});ui.chOpen=false;render()}
   else if(id==="reveal"){send({t:"reveal",by:canCtl(A.id)?A.id:me.id});if(iAmHost)stopSong()}
-  else if(id==="bonus")send({t:"bonus",by:A.id});
+  else if(id==="bonus")send({t:"bonus",by:canCtl(A.id)?A.id:me.id});
   else if(id==="next")send({t:"next",by:canCtl(A.id)?A.id:me.id});
   else if(id==="play"){if(au.paused){if(!au.src||au.src===SILENT)loadSong(0);else au.play().then(()=>{ui.status="";render()}).catch(e=>{ui.status="Ljudet startade inte ("+e.name+"). Kolla att telefonen inte står på ljudlöst och tryck igen.";render()})}else stopSong()}
   else if(id==="replay"){if(!au.src||au.src===SILENT){loadSong(0)}else{au.currentTime=0;au.play().catch(()=>{})}}
   else if(id==="newsong"){S.cur={song:S.deck.pop(),pos:null,ch:[],bonus:false};S.phase="listen";bcast();loadSong(0)}
 });
 document.addEventListener("change",e=>{if(e.target.id==="tg")ui.target=+e.target.value});
-document.addEventListener("input",e=>{if(e.target.id==="off")ui.offName=e.target.value;if(e.target.id==="jc")ui.joinCode=e.target.value.toUpperCase()});
+document.addEventListener("input",e=>{if(e.target.id==="off")ui.offName=e.target.value;if(e.target.id==="gt")ui.gt=e.target.value;if(e.target.id==="ga")ui.ga=e.target.value;if(e.target.id==="jc")ui.joinCode=e.target.value.toUpperCase()});
 document.addEventListener("keydown",e=>{if(e.key!=="Enter")return;if(e.target.id==="jc")$("join").click();if(e.target.id==="off")$("addoff").click()});
 
 // ---------- Start ----------

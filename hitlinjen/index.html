@@ -220,37 +220,58 @@ au.addEventListener("playing",()=>{ui.playing=true;render()});
 au.addEventListener("pause",()=>{ui.playing=false;render()});
 au.addEventListener("ended",()=>{ui.playing=false;render()});
 const norm=s=>String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]/g,"");
-function itunes(term){
+function jsonp(params){
   return new Promise((ok,bad)=>{
-    const cb="it"+Date.now()+(Math.random()*1e6|0),s=document.createElement("script");
-    const t=setTimeout(()=>{cleanup();bad(new Error("timeout"))},8000);
-    function cleanup(){clearTimeout(t);delete window[cb];s.remove()}
+    const cb="it"+Date.now()+(Math.random()*1e6|0),sc=document.createElement("script");
+    const t=setTimeout(()=>{cleanup();bad(new Error("timeout"))},9000);
+    function cleanup(){clearTimeout(t);try{delete window[cb]}catch(e){}sc.remove()}
     window[cb]=d=>{cleanup();ok(d)};
-    s.onerror=()=>{cleanup();bad(new Error("net"))};
-    s.src="https://itunes.apple.com/search?media=music&entity=song&limit=10&country=SE&term="+encodeURIComponent(term)+"&callback="+cb;
-    document.head.appendChild(s);
+    sc.onerror=()=>{cleanup();bad(new Error("blocked"))};
+    sc.src="https://itunes.apple.com/search?"+new URLSearchParams({...params,callback:cb});
+    document.head.appendChild(sc);
   });
 }
+async function itunes(term){
+  const params={term,entity:"song",limit:"10",country:"se"};
+  // 1) vanlig fetch (Apple skickar CORS-huvud), 2) JSONP som reserv – samma som quizet använder
+  try{const r=await fetch("https://itunes.apple.com/search?"+new URLSearchParams(params));if(r.ok)return await r.json()}catch(e){}
+  return await jsonp(params);
+}
+function pickTrack(d,t,a){
+  const rs=(d&&d.results||[]).filter(r=>r.previewUrl);
+  const nt=norm(t),na=norm(a).replace(/^the/,"");
+  const artOk=r=>{const x=norm(r.artistName||"").replace(/^the/,"");return x.includes(na)||na.includes(x)};
+  const bad=r=>/live|karaoke|instrumental|remix|piano|demo|acoustic/.test(String(r.trackName).toLowerCase());
+  return rs.find(r=>artOk(r)&&norm(r.trackName).startsWith(nt.slice(0,8))&&!bad(r))
+      ||rs.find(r=>artOk(r)&&norm(r.trackName).includes(nt.slice(0,6)))
+      ||rs.find(r=>norm(r.trackName).startsWith(nt.slice(0,8)))
+      ||rs.find(artOk);
+}
+let lastErr="";
 async function loadSong(tries){
   if(!iAmHost||!S||!S.cur)return;
   const song=S.cur.song,[t,a]=SONGS[song];
   ui.status="Hämtar låten…";stopSong();render();
+  let pick=null;
   try{
-    const d=await itunes(t+" "+a);
-    const rs=(d.results||[]).filter(r=>r.previewUrl);
-    const nt=norm(t).slice(0,8),na=norm(a.split(/[ &]/)[0]);
-    const pick=rs.find(r=>norm(r.trackName).startsWith(nt)&&norm(r.artistName).includes(na))||rs.find(r=>norm(r.trackName).startsWith(nt));
-    if(!pick)throw new Error("notfound");
-    if(!S.cur||S.cur.song!==song)return;
-    au.src=pick.previewUrl;
-    ui.status="";
-    try{await au.play()}catch(e){ui.status="Tryck Spela låten för att starta."}
-    render();
-  }catch(e){
-    if(e.message==="notfound"&&tries<3&&S.phase==="listen"){S.cur.song=S.deck.pop();bcast();return loadSong(tries+1)}
-    ui.status="Kunde inte hämta låten. Tryck Ny låt.";render();
+    pick=pickTrack(await itunes(t+" "+a),t,a);
+    if(!pick)pick=pickTrack(await itunes(t),t,a);
+  }catch(e){lastErr=e.message}
+  if(!S.cur||S.cur.song!==song)return;
+  if(!pick){
+    if(tries<3&&S.phase==="listen"&&!lastErr){S.cur.song=S.deck.pop();bcast();return loadSong(tries+1)}
+    ui.status=lastErr==="timeout"?"Apple svarar inte just nu. Kolla nätet och tryck Ny låt.":lastErr==="blocked"?"Telefonen blockerar Apples låtsökning (prova att stänga av innehållsblockerare) och tryck Ny låt.":"Hittade ingen låtsnutt. Tryck Ny låt.";
+    lastErr="";render();return;
   }
+  au.src=pick.previewUrl;au.load();
+  ui.status="";
+  try{await au.play()}catch(e){ui.status="Tryck Spela låten för att starta."}
+  render();
 }
+// iPhone tillåter bara ljud efter en tryckning: lås upp ljudet vid första trycket hos värden
+let unlocked=false;
+const SILENT="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=";
+document.addEventListener("pointerdown",()=>{if(unlocked||!iAmHost)return;unlocked=true;if(!au.src){au.src=SILENT;au.play().then(()=>au.pause()).catch(()=>{})}},true);
 function stopSong(){try{au.pause()}catch(e){}}
 
 // ---------- Rendering ----------
@@ -357,8 +378,8 @@ document.addEventListener("click",e=>{
   else if(id==="reveal"){send({t:"reveal",by:canCtl(A.id)?A.id:me.id});if(iAmHost)stopSong()}
   else if(id==="bonus")send({t:"bonus",by:A.id});
   else if(id==="next")send({t:"next",by:canCtl(A.id)?A.id:me.id});
-  else if(id==="play"){if(au.paused){if(!au.src)loadSong(0);else au.play().then(()=>{ui.status="";render()}).catch(()=>{})}else stopSong()}
-  else if(id==="replay"){au.currentTime=0;au.play().catch(()=>{})}
+  else if(id==="play"){if(au.paused){if(!au.src||au.src===SILENT)loadSong(0);else au.play().then(()=>{ui.status="";render()}).catch(e=>{ui.status="Ljudet startade inte ("+e.name+"). Kolla att telefonen inte står på ljudlöst och tryck igen.";render()})}else stopSong()}
+  else if(id==="replay"){if(!au.src||au.src===SILENT){loadSong(0)}else{au.currentTime=0;au.play().catch(()=>{})}}
   else if(id==="newsong"){S.cur={song:S.deck.pop(),pos:null,ch:[],bonus:false};S.phase="listen";bcast();loadSong(0)}
 });
 document.addEventListener("change",e=>{if(e.target.id==="tg")ui.target=+e.target.value});

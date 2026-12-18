@@ -244,20 +244,25 @@ function jsonp(params){
   });
 }
 async function itunes(term){
-  const params={term,entity:"song",limit:"10",country:"se"};
+  const params={term,entity:"song",limit:"25",country:"se"};
   // 1) vanlig fetch (Apple skickar CORS-huvud), 2) JSONP som reserv – samma som quizet använder
   try{const r=await fetch("https://itunes.apple.com/search?"+new URLSearchParams(params));if(r.ok)return await r.json()}catch(e){}
   return await jsonp(params);
 }
 function pickTrack(d,t,a){
   const rs=(d&&d.results||[]).filter(r=>r.previewUrl);
-  const nt=norm(t),na=norm(a).replace(/^the/,"");
+  const nt=norm(t.replace(/\(.*?\)/g,"")),na=norm(a).replace(/^the/,"");
+  const tn=r=>norm(String(r.trackName||"").replace(/\(.*?\)|\[.*?\]/g,""));
   const artOk=r=>{const x=norm(r.artistName||"").replace(/^the/,"");return x.includes(na)||na.includes(x)};
-  const bad=r=>/live|karaoke|instrumental|remix|piano|demo|acoustic/.test(String(r.trackName).toLowerCase());
-  return rs.find(r=>artOk(r)&&norm(r.trackName).startsWith(nt.slice(0,8))&&!bad(r))
-      ||rs.find(r=>artOk(r)&&norm(r.trackName).includes(nt.slice(0,6)))
-      ||rs.find(r=>norm(r.trackName).startsWith(nt.slice(0,8)))
-      ||rs.find(artOk);
+  // inga remixer, liveversioner, covers, karaoke m.m. – varken i låtnamnet eller på skivan
+  const BAD=/remix|rmx|\bmix\b|\bdub\b|\blive\b|karaoke|instrumental|acoustic|akustisk|piano|demo|cover|tribute|sped up|slowed|reverb|8d|lullaby|made famous|in the style|re-?recorded|orchestral|symphon|club|extended|bootleg|mashup|rework|vip\b/i;
+  const ok=r=>!BAD.test(String(r.trackName||"")+" "+String(r.collectionName||""))||BAD.test(t);
+  const good=rs.filter(ok);
+  return good.find(r=>artOk(r)&&tn(r)===nt)
+      ||good.find(r=>artOk(r)&&tn(r).startsWith(nt.slice(0,8)))
+      ||good.find(r=>artOk(r)&&tn(r).includes(nt.slice(0,6)))
+      ||good.find(r=>tn(r)===nt)
+      ||null;
 }
 let lastErr="";
 async function loadSong(tries){

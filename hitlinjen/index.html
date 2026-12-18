@@ -163,6 +163,7 @@ function connectHost(){
   hostConn=c;
   c.on("open",()=>{ui.err="";c.send({t:"hello",id:me.id,name:me.name});render()});
   c.on("data",d=>{
+    if(d&&d.t==="closed"){toMenu();ui.err="Värden avslutade spelet.";render();return}
     if(!d||d.t!=="state")return;
     lobby=d.lobby||[];onlineIds=d.online||[];
     S=d.S;
@@ -170,6 +171,20 @@ function connectHost(){
     render();
   });
   c.on("close",()=>{hostConn=null;render();setTimeout(connectHost,3000)});
+}
+function toMenu(){
+  stopSong();
+  const old=peer;peer=null;hostConn=null;
+  try{old&&old.destroy()}catch(e){}
+  conns.clear();code="";iAmHost=false;S=null;lobby=[];onlineIds=[];
+  ui.err="";ui.status="";ui.joinCode="";ui.gap=null;ui.chOpen=false;
+  store.del("hl-state");store.del("hl-host");
+  try{history.replaceState(null,"",location.pathname)}catch(e){}
+  render();
+}
+function quitGame(){
+  if(iAmHost){for(const {conn} of conns.values()){try{conn.open&&conn.send({t:"closed"})}catch(e){}}setTimeout(toMenu,400)}
+  else toMenu();
 }
 function send(a){
   if(iAmHost)apply(a);
@@ -310,6 +325,7 @@ function timeline(p,mode){
 function render(){
   const ae=document.activeElement,fid=ae&&ae.id&&ae.tagName==="INPUT"?ae.id:null,ss=fid?ae.selectionStart:0,se=fid?ae.selectionEnd:0;
   _render();
+  if(code)$("app").insertAdjacentHTML("beforeend",`<p style="text-align:center;margin-top:28px"><button id="quit" style="font-size:14px;min-height:40px">${iAmHost?(S?"Avsluta spelet":"Avbryt och gå till menyn"):"Lämna spelet"}</button></p>`);
   if(fid){const el=document.getElementById(fid);if(el&&document.activeElement!==el){el.focus({preventScroll:true});try{el.setSelectionRange(ss,se)}catch(e){}}}
 }
 function _render(){
@@ -394,6 +410,7 @@ document.addEventListener("click",e=>{
   else if(id==="copy"){const l=location.origin+location.pathname+"?kod="+code;navigator.clipboard?.writeText(l).then(()=>{b.textContent="Kopierad!"}).catch(()=>{})}
   else if(id==="addoff"){const n=$("off").value.trim().slice(0,20);if(n){lobby.push({id:"off"+(++offN)+Date.now(),name:n,off:true});ui.offName=""}bcast()}
   else if(id==="start")startGame();
+  else if(id==="quit"){const q=iAmHost?(S?"Avsluta spelet för alla och gå till huvudmenyn?":"Stänga spelet och gå till huvudmenyn?"):"Lämna spelet och gå till huvudmenyn?";if(confirm(q))quitGame()}
   else if(id==="again"){lobby=S.players.map(p=>({id:p.id,name:p.name,off:!onlineIds.includes(p.id)}));S=null;bcast()}
   else if(b.dataset.gap!=null){ui.gap=+b.dataset.gap;render()}
   else if(b.dataset.chgap!=null){ui.chGap=+b.dataset.chgap;render()}
